@@ -1,0 +1,721 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitive helpers
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'ammuluhasini56@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isVerifiedUser() {
+      return isEmailVerified() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.verificationStatus == 'Verified';
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOperator(op) {
+      return op in ['Jio', 'Airtel', 'Vi', 'BSNL', 'Other'];
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'language', 'operator',
+          'accountMode', 'verificationStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'mobileNumber', 'state', 'district',
+          'cityOrVillage', 'language', 'operator', 'accountMode',
+          'verificationStatus', 'mobileVerified', 'emailVerified', 'photoURL',
+          'notificationPrefs', 'privacyShowLocation', 'adminNote',
+          'totalDataDonatedMb', 'totalDataReceivedMb', 'successfulTransactions',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidString(data.fullName, 2, 100) &&
+        isValidString(data.email, 3, 160) &&
+        isValidOptionalString(data, 'mobileNumber', 15) &&
+        isValidOptionalString(data, 'state', 80) &&
+        isValidOptionalString(data, 'district', 80) &&
+        isValidOptionalString(data, 'cityOrVillage', 100) &&
+        data.language in ['en', 'te', 'hi'] &&
+        isValidOperator(data.operator) &&
+        data.accountMode in ['donor', 'seeker', 'both'] &&
+        data.verificationStatus in ['Not Verified', 'Verification Pending', 'Verified', 'Verification Rejected', 'Account Restricted'] &&
+        (!('mobileVerified' in data) || data.mobileVerified is bool) &&
+        (!('emailVerified' in data) || data.emailVerified is bool) &&
+        isValidOptionalString(data, 'photoURL', 500) &&
+        (!('notificationPrefs' in data) || data.notificationPrefs is map) &&
+        (!('privacyShowLocation' in data) || data.privacyShowLocation is bool) &&
+        isValidOptionalString(data, 'adminNote', 400) &&
+        (!('totalDataDonatedMb' in data) || (data.totalDataDonatedMb is number && data.totalDataDonatedMb >= 0)) &&
+        (!('totalDataReceivedMb' in data) || (data.totalDataReceivedMb is number && data.totalDataReceivedMb >= 0)) &&
+        (!('successfulTransactions' in data) || (data.successfulTransactions is number && data.successfulTransactions >= 0)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDonation(data) {
+      return data.keys().hasAll([
+          'id', 'donorId', 'donorName', 'state', 'district', 'operator',
+          'planType', 'amountMb', 'eligibleLimitMb', 'consentAccepted',
+          'isDemo', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'donorId', 'donorName', 'state', 'district', 'cityOrVillage',
+          'operator', 'planType', 'amountMb', 'eligibleLimitMb', 'validity',
+          'availability', 'message', 'consentAccepted', 'isDemo', 'status',
+          'matchedRequestId', 'matchedSeekerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.donorId) &&
+        isValidString(data.donorName, 2, 100) &&
+        isValidString(data.state, 2, 80) &&
+        isValidString(data.district, 2, 80) &&
+        isValidOptionalString(data, 'cityOrVillage', 100) &&
+        isValidOperator(data.operator) &&
+        data.planType in ['prepaid', 'postpaid'] &&
+        data.amountMb is number && data.amountMb > 0 && data.amountMb <= 51200 &&
+        data.eligibleLimitMb is number && data.eligibleLimitMb > 0 && data.eligibleLimitMb <= 51200 &&
+        data.amountMb <= data.eligibleLimitMb &&
+        isValidOptionalString(data, 'validity', 60) &&
+        isValidOptionalString(data, 'availability', 80) &&
+        isValidOptionalString(data, 'message', 400) &&
+        data.consentAccepted == true &&
+        data.isDemo is bool &&
+        data.status in [
+          'Available', 'Matching', 'Matched', 'Accepted',
+          'Awaiting Transfer', 'Transfer Verification',
+          'Completed', 'Cancelled', 'Failed', 'Expired'
+        ] &&
+        isValidOptionalString(data, 'matchedRequestId', 128) &&
+        isValidOptionalString(data, 'matchedSeekerId', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRequest(data) {
+      return data.keys().hasAll([
+          'id', 'seekerId', 'seekerName', 'state', 'district', 'operator',
+          'amountMb', 'purpose', 'description', 'urgency', 'consentAccepted',
+          'isDemo', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'seekerId', 'seekerName', 'state', 'district', 'cityOrVillage',
+          'operator', 'amountMb', 'purpose', 'description', 'urgency',
+          'requiredDate', 'consentAccepted', 'isDemo', 'status',
+          'matchedDonationId', 'matchedDonorId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.seekerId) &&
+        isValidString(data.seekerName, 2, 100) &&
+        isValidString(data.state, 2, 80) &&
+        isValidString(data.district, 2, 80) &&
+        isValidOptionalString(data, 'cityOrVillage', 100) &&
+        isValidOperator(data.operator) &&
+        data.amountMb is number && data.amountMb > 0 && data.amountMb <= 20480 &&
+        isValidString(data.purpose, 2, 100) &&
+        isValidString(data.description, 5, 600) &&
+        data.urgency in ['standard', 'soon', 'urgent', 'emergency'] &&
+        isValidOptionalString(data, 'requiredDate', 40) &&
+        data.consentAccepted == true &&
+        data.isDemo is bool &&
+        data.status in [
+          'Submitted', 'Matching', 'Match Found', 'Awaiting Donor Acceptance',
+          'Accepted', 'Awaiting Transfer', 'Transfer Verification',
+          'Completed', 'Rejected', 'Cancelled', 'Expired', 'Failed'
+        ] &&
+        isValidOptionalString(data, 'matchedDonationId', 128) &&
+        isValidOptionalString(data, 'matchedDonorId', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMatch(data) {
+      return data.keys().hasAll([
+          'id', 'donationId', 'requestId', 'donorId', 'seekerId', 'operator',
+          'amountMb', 'score', 'donorConsent', 'seekerConsent',
+          'operatorSupported', 'isDemo', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'donationId', 'requestId', 'donorId', 'seekerId', 'donorName',
+          'seekerName', 'operator', 'amountMb', 'score', 'reasons',
+          'donorConsent', 'seekerConsent', 'operatorSupported', 'isDemo',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.donationId) &&
+        isValidId(data.requestId) &&
+        isValidId(data.donorId) &&
+        isValidId(data.seekerId) &&
+        isValidOptionalString(data, 'donorName', 100) &&
+        isValidOptionalString(data, 'seekerName', 100) &&
+        isValidOperator(data.operator) &&
+        data.amountMb is number && data.amountMb > 0 && data.amountMb <= 51200 &&
+        data.score is number && data.score >= 0 && data.score <= 100 &&
+        (!('reasons' in data) || (data.reasons is list && data.reasons.size() <= 10 && (data.reasons.size() == 0 || data.reasons[0] is string))) &&
+        data.donorConsent in ['pending', 'accepted', 'rejected'] &&
+        data.seekerConsent in ['pending', 'accepted', 'rejected'] &&
+        data.operatorSupported is bool &&
+        data.isDemo is bool &&
+        data.status in [
+          'Proposed', 'Awaiting Both Consents', 'Approved',
+          'Transfer Pending', 'Completed', 'Rejected',
+          'Cancelled', 'Operator Unavailable'
+        ] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'matchId', 'donorId', 'seekerId', 'operator', 'amountMb',
+          'rewardPoints', 'status', 'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'matchId', 'donationId', 'requestId', 'donorId', 'seekerId',
+          'donorName', 'seekerName', 'operator', 'amountMb', 'rewardPoints',
+          'status', 'isDemo', 'transferMethod', 'verificationNote',
+          'auditTrail', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.matchId) &&
+        isValidOptionalString(data, 'donationId', 128) &&
+        isValidOptionalString(data, 'requestId', 128) &&
+        isValidId(data.donorId) &&
+        isValidId(data.seekerId) &&
+        isValidOptionalString(data, 'donorName', 100) &&
+        isValidOptionalString(data, 'seekerName', 100) &&
+        isValidOperator(data.operator) &&
+        data.amountMb is number && data.amountMb > 0 && data.amountMb <= 51200 &&
+        data.rewardPoints is number && data.rewardPoints >= 0 &&
+        data.status in [
+          'Awaiting Transfer', 'Transfer Verification', 'Completed',
+          'Failed', 'Cancelled', 'Simulated (Demo Only)'
+        ] &&
+        data.isDemo is bool &&
+        isValidOptionalString(data, 'transferMethod', 120) &&
+        isValidOptionalString(data, 'verificationNote', 400) &&
+        (!('auditTrail' in data) || (data.auditTrail is list && data.auditTrail.size() <= 25 && (data.auditTrail.size() == 0 || data.auditTrail[0] is map))) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll([
+          'uid', 'balancePoints', 'totalEarnedPoints',
+          'totalRedeemedPoints', 'pendingPoints', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'balancePoints', 'totalEarnedPoints',
+          'totalRedeemedPoints', 'pendingPoints', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.balancePoints is number && data.balancePoints >= 0 &&
+        data.totalEarnedPoints is number && data.totalEarnedPoints >= 0 &&
+        data.totalRedeemedPoints is number && data.totalRedeemedPoints >= 0 &&
+        data.pendingPoints is number && data.pendingPoints >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPointTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'type', 'points', 'referenceId',
+          'description', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'type', 'points', 'referenceId',
+          'description', 'status', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        data.type in ['earn', 'redeem', 'refund', 'adjustment'] &&
+        data.points is number &&
+        isValidString(data.referenceId, 1, 128) &&
+        isValidString(data.description, 2, 300) &&
+        data.status in ['credited', 'deducted', 'refunded', 'pending'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRechargeRequest(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'mobileNumber', 'operator', 'planName',
+          'pointsRequired', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'userName', 'mobileNumber', 'operator',
+          'planId', 'planName', 'pointsRequired', 'status',
+          'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        isValidOptionalString(data, 'userName', 100) &&
+        isValidString(data.mobileNumber, 10, 15) &&
+        isValidOperator(data.operator) &&
+        isValidOptionalString(data, 'planId', 128) &&
+        isValidString(data.planName, 2, 120) &&
+        data.pointsRequired is number && data.pointsRequired >= 500 &&
+        data.status in [
+          'Requested', 'Pending Approval', 'Processing',
+          'Completed', 'Rejected', 'Failed', 'Refunded'
+        ] &&
+        isValidOptionalString(data, 'adminNote', 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'uid', 'title', 'body', 'type', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'title', 'body', 'type', 'referenceId', 'read', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        isValidString(data.title, 2, 140) &&
+        isValidString(data.body, 2, 400) &&
+        isValidString(data.type, 2, 60) &&
+        isValidOptionalString(data, 'referenceId', 128) &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOperatorDoc(data) {
+      return data.keys().hasAll(['id', 'name', 'liveTransferSupported', 'supportLabel', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'liveTransferSupported', 'supportedPlanTypes',
+          'maxTransferMb', 'transferMethodNote', 'supportLabel', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidString(data.name, 2, 80) &&
+        data.liveTransferSupported is bool &&
+        (!('supportedPlanTypes' in data) || (data.supportedPlanTypes is list && data.supportedPlanTypes.size() <= 5)) &&
+        (!('maxTransferMb' in data) || (data.maxTransferMb is number && data.maxTransferMb >= 0)) &&
+        isValidOptionalString(data, 'transferMethodNote', 400) &&
+        isValidString(data.supportLabel, 2, 80) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOperatorPlan(data) {
+      return data.keys().hasAll(['id', 'operatorId', 'operatorName', 'name', 'pointsRequired', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'operatorId', 'operatorName', 'name', 'description', 'pointsRequired', 'active', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.operatorId) &&
+        isValidString(data.operatorName, 2, 80) &&
+        isValidString(data.name, 2, 120) &&
+        isValidOptionalString(data, 'description', 300) &&
+        data.pointsRequired is number && data.pointsRequired >= 500 &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['pointsPerGb', 'minRedemptionPoints', 'higherRedemptionPoints', 'updatedAt']) &&
+        data.keys().hasOnly(['pointsPerGb', 'minRedemptionPoints', 'higherRedemptionPoints', 'conversionNote', 'updatedAt']) &&
+        data.pointsPerGb is number && data.pointsPerGb > 0 && data.pointsPerGb <= 100 &&
+        data.minRedemptionPoints is number && data.minRedemptionPoints >= 100 &&
+        data.higherRedemptionPoints is number && data.higherRedemptionPoints >= data.minRedemptionPoints &&
+        isValidOptionalString(data, 'conversionNote', 400) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['id', 'uid', 'userName', 'category', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'userName', 'category', 'rating', 'subject', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        isValidString(data.userName, 2, 100) &&
+        data.category in ['feedback', 'complaint', 'suggestion', 'bug'] &&
+        (!('rating' in data) || (data.rating is number && data.rating >= 1 && data.rating <= 5)) &&
+        isValidString(data.subject, 2, 120) &&
+        isValidString(data.message, 5, 1000) &&
+        data.status in ['Open', 'Under Review', 'Resolved', 'Closed'] &&
+        isValidOptionalString(data, 'adminReply', 600) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll(['id', 'adminId', 'adminEmail', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'adminId', 'adminEmail', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.adminId) &&
+        isValidString(data.adminEmail, 3, 160) &&
+        isValidString(data.action, 2, 80) &&
+        isValidString(data.targetCollection, 2, 80) &&
+        isValidString(data.targetId, 1, 128) &&
+        isValidString(data.summary, 2, 400) &&
+        data.createdAt is timestamp;
+    }
+
+    // 1. Admins registry (managed via Firebase console)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 2. Private User Profiles (Strict PII Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isSignedIn() &&
+        isOwner(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().verificationStatus in ['Not Verified', 'Verification Pending'] &&
+        incoming().mobileVerified == false &&
+        incoming().totalDataDonatedMb == 0 &&
+        incoming().totalDataReceivedMb == 0 &&
+        incoming().successfulTransactions == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isSignedIn() &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'mobileNumber', 'state', 'district', 'cityOrVillage',
+              'language', 'operator', 'accountMode', 'photoURL',
+              'notificationPrefs', 'privacyShowLocation', 'emailVerified', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            existing().verificationStatus in ['Not Verified', 'Verification Rejected'] &&
+            incoming().verificationStatus == 'Verification Pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'mobileNumber', 'state', 'district', 'cityOrVillage',
+              'language', 'operator', 'accountMode', 'verificationStatus', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 3. Donations (No PII stored)
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && isSignedIn() && (
+        existing().donorId == request.auth.uid ||
+        existing().status == 'Available' ||
+        existing().matchedSeekerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.donorId == request.auth.uid ||
+        resource.data.status == 'Available' ||
+        resource.data.matchedSeekerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(donationId) &&
+        isVerifiedUser() &&
+        isValidDonation(incoming()) &&
+        incoming().id == donationId &&
+        incoming().donorId == request.auth.uid &&
+        incoming().status == 'Available' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(donationId) &&
+        isSignedIn() &&
+        isValidDonation(incoming()) &&
+        incoming().donorId == existing().donorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().donorId == request.auth.uid &&
+            !(existing().status in ['Completed', 'Cancelled', 'Failed', 'Expired']) &&
+            incoming().status in ['Available', 'Matching', 'Matched', 'Accepted', 'Awaiting Transfer', 'Cancelled'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'matchedRequestId', 'matchedSeekerId', 'message', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 4. Requests (No PII stored)
+    match /requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        existing().seekerId == request.auth.uid ||
+        existing().status in ['Submitted', 'Matching'] ||
+        existing().matchedDonorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.seekerId == request.auth.uid ||
+        resource.data.status in ['Submitted', 'Matching'] ||
+        resource.data.matchedDonorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(requestId) &&
+        isVerifiedUser() &&
+        isValidRequest(incoming()) &&
+        incoming().id == requestId &&
+        incoming().seekerId == request.auth.uid &&
+        incoming().status == 'Submitted' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) &&
+        isSignedIn() &&
+        isValidRequest(incoming()) &&
+        incoming().seekerId == existing().seekerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().seekerId == request.auth.uid &&
+            !(existing().status in ['Completed', 'Cancelled', 'Failed', 'Expired', 'Rejected']) &&
+            incoming().status in ['Submitted', 'Matching', 'Match Found', 'Awaiting Donor Acceptance', 'Accepted', 'Awaiting Transfer', 'Cancelled'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'matchedDonationId', 'matchedDonorId', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 5. Matches (Dual consent)
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId) && isSignedIn() && (
+        existing().donorId == request.auth.uid ||
+        existing().seekerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.donorId == request.auth.uid ||
+        resource.data.seekerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(matchId) &&
+        isVerifiedUser() &&
+        isValidMatch(incoming()) &&
+        incoming().id == matchId &&
+        (incoming().donorId == request.auth.uid || incoming().seekerId == request.auth.uid) &&
+        exists(/databases/$(database)/documents/donations/$(incoming().donationId)) &&
+        exists(/databases/$(database)/documents/requests/$(incoming().requestId)) &&
+        incoming().status in ['Proposed', 'Awaiting Both Consents', 'Operator Unavailable'] &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(matchId) &&
+        isSignedIn() &&
+        isValidMatch(incoming()) &&
+        incoming().donorId == existing().donorId &&
+        incoming().seekerId == existing().seekerId &&
+        incoming().donationId == existing().donationId &&
+        incoming().requestId == existing().requestId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().donorId == request.auth.uid &&
+            !(existing().status in ['Completed', 'Rejected', 'Cancelled']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['donorConsent', 'status', 'updatedAt'])
+          ) ||
+          (
+            existing().seekerId == request.auth.uid &&
+            !(existing().status in ['Completed', 'Rejected', 'Cancelled']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['seekerConsent', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 6. Transactions (No client self-completion for real transfers)
+    match /transactions/{transactionId} {
+      allow get: if isValidId(transactionId) && isSignedIn() && (
+        existing().donorId == request.auth.uid ||
+        existing().seekerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.donorId == request.auth.uid ||
+        resource.data.seekerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(transactionId) &&
+        isVerifiedUser() &&
+        isValidTransaction(incoming()) &&
+        incoming().id == transactionId &&
+        (incoming().donorId == request.auth.uid || incoming().seekerId == request.auth.uid || isAdmin()) &&
+        (
+          isAdmin() ||
+          (
+            incoming().rewardPoints == 0 &&
+            (
+              (incoming().isDemo == false && incoming().status == 'Awaiting Transfer') ||
+              (incoming().isDemo == true && incoming().status == 'Simulated (Demo Only)')
+            )
+          )
+        ) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(transactionId) &&
+        isValidTransaction(incoming()) &&
+        incoming().donorId == existing().donorId &&
+        incoming().seekerId == existing().seekerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    // 7. Wallets (Admin/Server-only mutations)
+    match /wallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isAdmin() && isValidWallet(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 8. Point Transactions (Immutable ledger; Admin/Server-only writes)
+    match /pointTransactions/{ptId} {
+      allow get: if isValidId(ptId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(ptId) && isAdmin() && isValidPointTransaction(incoming()) && incoming().id == ptId && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 9. Recharge Requests (Minimum 500 pts, matches registered mobile)
+    match /rechargeRequests/{rrId} {
+      allow get: if isValidId(rrId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(rrId) &&
+        isVerifiedUser() &&
+        isValidRechargeRequest(incoming()) &&
+        incoming().id == rrId &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'Requested' &&
+        incoming().mobileNumber == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.mobileNumber &&
+        exists(/databases/$(database)/documents/wallets/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balancePoints >= incoming().pointsRequired &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(rrId) &&
+        isAdmin() &&
+        isValidRechargeRequest(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().mobileNumber == existing().mobileNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 10. Notifications
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        incoming().id == notifId &&
+        incoming().read == false &&
+        incoming().createdAt == request.time &&
+        (isOwner(incoming().uid) || isVerifiedUser() || isAdmin());
+      allow update: if isValidId(notifId) &&
+        isSignedIn() &&
+        isValidNotification(incoming()) &&
+        existing().uid == request.auth.uid &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notifId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+    }
+
+    // 11. Operators (Public catalog, Admin write)
+    match /operators/{operatorId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(operatorId) && isAdmin() && isValidOperatorDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // 12. Operator Recharge Plans (Public catalog, Admin write)
+    match /operatorPlans/{planId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(planId) && isAdmin() && isValidOperatorPlan(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // 13. App Config (Public read, Admin write)
+    match /appConfig/{configId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(configId) && isAdmin() && isValidAppConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 14. Feedback & Complaints
+    match /feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(feedbackId) &&
+        isSignedIn() &&
+        isValidFeedback(incoming()) &&
+        incoming().id == feedbackId &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'Open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(feedbackId) &&
+        isAdmin() &&
+        isValidFeedback(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 15. Admin Audit Logs (Append-only immutable)
+    match /adminLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isAdmin() &&
+        isValidAdminLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().adminId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

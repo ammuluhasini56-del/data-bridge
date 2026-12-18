@@ -1,0 +1,367 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Private authenticated user profile with PII isolated to owner and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "mobileNumber": { "type": "string", "maxLength": 15 },
+        "state": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "cityOrVillage": { "type": "string", "maxLength": 100 },
+        "language": { "type": "string", "enum": ["en", "te", "hi"] },
+        "operator": { "type": "string", "enum": ["Jio", "Airtel", "Vi", "BSNL", "Other"] },
+        "accountMode": { "type": "string", "enum": ["donor", "seeker", "both"] },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["Not Verified", "Verification Pending", "Verified", "Verification Rejected", "Account Restricted"]
+        },
+        "mobileVerified": { "type": "boolean" },
+        "emailVerified": { "type": "boolean" },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "notificationPrefs": { "type": "object" },
+        "privacyShowLocation": { "type": "boolean" },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "totalDataDonatedMb": { "type": "number" },
+        "totalDataReceivedMb": { "type": "number" },
+        "successfulTransactions": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "language", "operator", "accountMode", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "Donation": {
+      "title": "Data Donation Offer",
+      "description": "Transferable mobile data offer created by a verified donor. Contains no phone number or email.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "donorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "donorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "cityOrVillage": { "type": "string", "maxLength": 100 },
+        "operator": { "type": "string", "enum": ["Jio", "Airtel", "Vi", "BSNL", "Other"] },
+        "planType": { "type": "string", "enum": ["prepaid", "postpaid"] },
+        "amountMb": { "type": "number" },
+        "eligibleLimitMb": { "type": "number" },
+        "validity": { "type": "string", "maxLength": 60 },
+        "availability": { "type": "string", "maxLength": 80 },
+        "message": { "type": "string", "maxLength": 400 },
+        "consentAccepted": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["Available", "Matching", "Matched", "Accepted", "Awaiting Transfer", "Transfer Verification", "Completed", "Cancelled", "Failed", "Expired"]
+        },
+        "matchedRequestId": { "type": "string", "maxLength": 128 },
+        "matchedSeekerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "donorId", "donorName", "state", "district", "operator", "planType", "amountMb", "eligibleLimitMb", "consentAccepted", "isDemo", "status", "createdAt", "updatedAt"]
+    },
+    "DataRequest": {
+      "title": "Mobile Data Request",
+      "description": "Data request submitted by a verified seeker. Contains no phone number or email.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seekerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seekerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "cityOrVillage": { "type": "string", "maxLength": 100 },
+        "operator": { "type": "string", "enum": ["Jio", "Airtel", "Vi", "BSNL", "Other"] },
+        "amountMb": { "type": "number" },
+        "purpose": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 600 },
+        "urgency": { "type": "string", "enum": ["standard", "soon", "urgent", "emergency"] },
+        "requiredDate": { "type": "string", "maxLength": 40 },
+        "consentAccepted": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["Submitted", "Matching", "Match Found", "Awaiting Donor Acceptance", "Accepted", "Awaiting Transfer", "Transfer Verification", "Completed", "Rejected", "Cancelled", "Expired", "Failed"]
+        },
+        "matchedDonationId": { "type": "string", "maxLength": 128 },
+        "matchedDonorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "seekerId", "seekerName", "state", "district", "operator", "amountMb", "purpose", "description", "urgency", "consentAccepted", "isDemo", "status", "createdAt", "updatedAt"]
+    },
+    "Match": {
+      "title": "Donor-Seeker Match",
+      "description": "Proposed compatibility match requiring explicit consent from both verified users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "donationId": { "type": "string", "maxLength": 128 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "donorId": { "type": "string", "maxLength": 128 },
+        "seekerId": { "type": "string", "maxLength": 128 },
+        "donorName": { "type": "string", "maxLength": 100 },
+        "seekerName": { "type": "string", "maxLength": 100 },
+        "operator": { "type": "string", "maxLength": 40 },
+        "amountMb": { "type": "number" },
+        "score": { "type": "number" },
+        "reasons": { "type": "array" },
+        "donorConsent": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
+        "seekerConsent": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
+        "operatorSupported": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["Proposed", "Awaiting Both Consents", "Approved", "Transfer Pending", "Completed", "Rejected", "Cancelled", "Operator Unavailable"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "donationId", "requestId", "donorId", "seekerId", "operator", "amountMb", "score", "donorConsent", "seekerConsent", "operatorSupported", "isDemo", "status", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Data Transfer Transaction",
+      "description": "Audit-trailed data transfer record. Only admin/trusted verification marks real transfers completed.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "donationId": { "type": "string", "maxLength": 128 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "donorId": { "type": "string", "maxLength": 128 },
+        "seekerId": { "type": "string", "maxLength": 128 },
+        "donorName": { "type": "string", "maxLength": 100 },
+        "seekerName": { "type": "string", "maxLength": 100 },
+        "operator": { "type": "string", "maxLength": 40 },
+        "amountMb": { "type": "number" },
+        "rewardPoints": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["Awaiting Transfer", "Transfer Verification", "Completed", "Failed", "Cancelled", "Simulated (Demo Only)"]
+        },
+        "isDemo": { "type": "boolean" },
+        "transferMethod": { "type": "string", "maxLength": 120 },
+        "verificationNote": { "type": "string", "maxLength": 400 },
+        "auditTrail": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "matchId", "donorId", "seekerId", "operator", "amountMb", "rewardPoints", "status", "isDemo", "createdAt", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "Reward Points Wallet",
+      "description": "Server/admin managed reward points balance.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "balancePoints": { "type": "number" },
+        "totalEarnedPoints": { "type": "number" },
+        "totalRedeemedPoints": { "type": "number" },
+        "pendingPoints": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "balancePoints", "totalEarnedPoints", "totalRedeemedPoints", "pendingPoints", "updatedAt"]
+    },
+    "PointTransaction": {
+      "title": "Point Transaction",
+      "description": "Immutable reward ledger entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["earn", "redeem", "refund", "adjustment"] },
+        "points": { "type": "number" },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["credited", "deducted", "refunded", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "type", "points", "referenceId", "description", "status", "createdAt"]
+    },
+    "RechargeRequest": {
+      "title": "Recharge Redemption Request",
+      "description": "Personal SIM recharge request requiring 500+ points and admin/provider confirmation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "mobileNumber": { "type": "string", "maxLength": 15 },
+        "operator": { "type": "string", "enum": ["Jio", "Airtel", "Vi", "BSNL", "Other"] },
+        "planId": { "type": "string", "maxLength": 128 },
+        "planName": { "type": "string", "maxLength": 120 },
+        "pointsRequired": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["Requested", "Pending Approval", "Processing", "Completed", "Rejected", "Failed", "Refunded"]
+        },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "mobileNumber", "operator", "planName", "pointsRequired", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "User Notification",
+      "description": "In-app notification item scoped to recipient user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 400 },
+        "type": { "type": "string", "maxLength": 60 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "title", "body", "type", "read", "createdAt"]
+    },
+    "Operator": {
+      "title": "Telecom Operator Capability",
+      "description": "Admin-configurable telecom operator transfer support status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 80 },
+        "liveTransferSupported": { "type": "boolean" },
+        "supportedPlanTypes": { "type": "array" },
+        "maxTransferMb": { "type": "number" },
+        "transferMethodNote": { "type": "string", "maxLength": 400 },
+        "supportLabel": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "liveTransferSupported", "supportLabel", "updatedAt"]
+    },
+    "OperatorPlan": {
+      "title": "Recharge Redemption Plan",
+      "description": "Configurable reward redemption plan option.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "operatorId": { "type": "string", "maxLength": 64 },
+        "operatorName": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 300 },
+        "pointsRequired": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "operatorId", "operatorName", "name", "pointsRequired", "active", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "Platform Configuration",
+      "description": "Admin-managed reward formula and redemption threshold settings.",
+      "type": "object",
+      "properties": {
+        "pointsPerGb": { "type": "number" },
+        "minRedemptionPoints": { "type": "number" },
+        "higherRedemptionPoints": { "type": "number" },
+        "conversionNote": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pointsPerGb", "minRedemptionPoints", "higherRedemptionPoints", "updatedAt"]
+    },
+    "Feedback": {
+      "title": "User Feedback or Complaint",
+      "description": "User submitted feedback, suggestion, or complaint.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "enum": ["feedback", "complaint", "suggestion", "bug"] },
+        "rating": { "type": "number" },
+        "subject": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Open", "Under Review", "Resolved", "Closed"] },
+        "adminReply": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "userName", "category", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "AdminLog": {
+      "title": "Admin Audit Log",
+      "description": "Immutable log of administrator actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "adminId": { "type": "string", "maxLength": 128 },
+        "adminEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetCollection": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "adminId", "adminEmail", "action", "targetCollection", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user profiles with strict PII protection."
+    },
+    "/admins/{adminId}": {
+      "schema": "object",
+      "description": "Trusted administrator UIDs."
+    },
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/Donation" },
+      "description": "Transferable data donation offers."
+    },
+    "/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/DataRequest" },
+      "description": "Mobile data requests from verified seekers."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Proposed donor-seeker matches with dual consent tracking."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Tracked data transfer transactions and audit trails."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "Reward point balances managed strictly by admins/trusted backend."
+    },
+    "/pointTransactions/{ptId}": {
+      "schema": { "$ref": "#/entities/PointTransaction" },
+      "description": "Immutable reward point ledger."
+    },
+    "/rechargeRequests/{rrId}": {
+      "schema": { "$ref": "#/entities/RechargeRequest" },
+      "description": "Personal SIM recharge redemption requests."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped in-app notifications."
+    },
+    "/operators/{operatorId}": {
+      "schema": { "$ref": "#/entities/Operator" },
+      "description": "Telecom operator capabilities and live-transfer availability."
+    },
+    "/operatorPlans/{planId}": {
+      "schema": { "$ref": "#/entities/OperatorPlan" },
+      "description": "Recharge redemption plans."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Platform reward policy configuration."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/Feedback" },
+      "description": "User feedback and complaints."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLog" },
+      "description": "Immutable administrator audit trail."
+    }
+  }
+}
