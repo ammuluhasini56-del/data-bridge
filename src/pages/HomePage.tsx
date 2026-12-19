@@ -16,7 +16,7 @@ import { REWARD_REFERENCE_TABLE, calculateRewardPoints } from '../lib/constants'
 import type { LanguageCode } from '../types';
 
 const HERO_IMG = '/src/assets/images/hero_community_connect_1797615840044.jpg';
-const DONOR_IMG = '/src/assets/images/donor_sharing_visual_1797615841825.jpg';
+const DONOR_IMG = '/src/assets/images/regenerated_image_1797673392507.png';
 const SEEKER_IMG = '/src/assets/images/seeker_education_visual_1797615840911.jpg';
 
 export function HomePage() {
