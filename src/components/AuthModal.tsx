@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, ShieldCheck, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -13,13 +13,26 @@ interface AuthModalProps {
 }
 
 export function AuthModal({ isOpen, onClose, initialTab = 'login' }: AuthModalProps) {
-  const { signInWithGoogle, signInWithEmail, registerWithEmail, resetPassword } = useAuth();
+  const { firebaseUser, signInWithGoogle, signInWithEmail, registerWithEmail, resetPassword } = useAuth();
   const { t, language } = useLanguage();
   const { showToast } = useToast();
 
   const [tab, setTab] = useState<'login' | 'register'>(initialTab);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [emailDisabledError, setEmailDisabledError] = useState(false);
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState(false);
+  const [popupIssue, setPopupIssue] = useState(false);
+
+  const currentHostname = typeof window !== 'undefined' ? window.location.hostname : '';
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+  const isEmbedded = typeof window !== 'undefined' && window.self !== window.top;
+
+  useEffect(() => {
+    if (isOpen && firebaseUser) {
+      onClose();
+    }
+  }, [isOpen, firebaseUser, onClose]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -35,8 +48,32 @@ export function AuthModal({ isOpen, onClose, initialTab = 'login' }: AuthModalPr
 
   const formatAuthError = (err: unknown): string => {
     const code = (err as { code?: string })?.code || '';
+    setEmailDisabledError(false);
+    setUnauthorizedDomain(false);
+    setPopupIssue(false);
+
+    if (code === 'auth/unauthorized-domain') {
+      setUnauthorizedDomain(true);
+      return `This domain (${currentHostname}) is not authorized in Firebase Authentication for project "algebraic-rain-r3x0l". (${code})`;
+    }
     if (code === 'auth/operation-not-allowed') {
-      return 'Email/Password sign-in is not yet enabled in Firebase Console. Please use "Continue with Google" or enable Email/Password under Authentication > Sign-in method.';
+      setEmailDisabledError(true);
+      return `This sign-in provider is not yet enabled in Firebase Console for project "algebraic-rain-r3x0l". (${code})`;
+    }
+    if (code === 'auth/popup-blocked') {
+      setPopupIssue(true);
+      return `Your browser blocked the Google sign-in popup window. Allow popups for this site or open DataBridge in a new tab. (${code})`;
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      setPopupIssue(true);
+      return `The Google sign-in popup was closed or blocked before completing. Open DataBridge in a new tab below to sign in smoothly. (${code})`;
+    }
+    if (code === 'auth/network-request-failed') {
+      return `Network request failed while contacting Google/Firebase Auth. Check your connection and try again. (${code})`;
+    }
+    if (code === 'auth/internal-error') {
+      setPopupIssue(true);
+      return `Firebase Auth returned an internal error. Try refreshing or opening the app in a new browser tab. (${code})`;
     }
     if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
       return 'Invalid email or password. Please check your credentials and try again.';
@@ -47,14 +84,15 @@ export function AuthModal({ isOpen, onClose, initialTab = 'login' }: AuthModalPr
     if (code === 'auth/weak-password') {
       return 'Password must be at least 6 characters long.';
     }
-    if (code === 'auth/popup-closed-by-user') {
-      return 'Google sign-in popup was closed before finishing.';
-    }
-    return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+    const baseMsg = err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+    return code && !baseMsg.includes(code) ? `${baseMsg} (${code})` : baseMsg;
   };
 
   const handleGoogle = async () => {
     setError('');
+    setEmailDisabledError(false);
+    setUnauthorizedDomain(false);
+    setPopupIssue(false);
     setBusy(true);
     try {
       await signInWithGoogle();
@@ -70,6 +108,9 @@ export function AuthModal({ isOpen, onClose, initialTab = 'login' }: AuthModalPr
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setEmailDisabledError(false);
+    setUnauthorizedDomain(false);
+    setPopupIssue(false);
     if (!email.trim() || !password) {
       setError('Please enter both your email address and password.');
       return;
@@ -89,6 +130,9 @@ export function AuthModal({ isOpen, onClose, initialTab = 'login' }: AuthModalPr
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setEmailDisabledError(false);
+    setUnauthorizedDomain(false);
+    setPopupIssue(false);
     const digits = mobileNumber.replace(/\D/g, '');
     if (fullName.trim().length < 2) {
       setError('Please enter your full name.');
@@ -135,6 +179,9 @@ export function AuthModal({ isOpen, onClose, initialTab = 'login' }: AuthModalPr
 
   const handleReset = async () => {
     setError('');
+    setEmailDisabledError(false);
+    setUnauthorizedDomain(false);
+    setPopupIssue(false);
     if (!email.includes('@')) {
       setError('Enter your email address above first to receive a password reset link.');
       return;
@@ -176,28 +223,44 @@ export function AuthModal({ isOpen, onClose, initialTab = 'login' }: AuthModalPr
           type="button"
           onClick={handleGoogle}
           disabled={busy}
-          className="mt-5 flex w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50 transition-colors disabled:opacity-60"
+          className="mt-5 flex w-full items-center justify-center gap-3 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-800 transition-colors disabled:opacity-60"
         >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="#4285F4"
-              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
-            />
-          </svg>
-          <span>{t.auth.googleButton}</span>
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white">
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+              />
+            </svg>
+          </span>
+          <span>{busy ? t.common.loading : t.auth.googleButton}</span>
         </button>
+
+        {isEmbedded && currentUrl && (
+          <p className="mt-2.5 text-center text-[11px] text-slate-500">
+            Popup blocked in preview?{' '}
+            <a
+              href={currentUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-blue-700 underline underline-offset-2 hover:text-blue-900"
+            >
+              Open DataBridge in a new tab
+            </a>
+          </p>
+        )}
 
         <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
           <div className="h-px flex-1 bg-slate-200" />
@@ -211,6 +274,9 @@ export function AuthModal({ isOpen, onClose, initialTab = 'login' }: AuthModalPr
             onClick={() => {
               setTab('login');
               setError('');
+              setEmailDisabledError(false);
+              setUnauthorizedDomain(false);
+              setPopupIssue(false);
             }}
             className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
               tab === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
@@ -223,6 +289,9 @@ export function AuthModal({ isOpen, onClose, initialTab = 'login' }: AuthModalPr
             onClick={() => {
               setTab('register');
               setError('');
+              setEmailDisabledError(false);
+              setUnauthorizedDomain(false);
+              setPopupIssue(false);
             }}
             className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
               tab === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
@@ -233,9 +302,95 @@ export function AuthModal({ isOpen, onClose, initialTab = 'login' }: AuthModalPr
         </div>
 
         {error && (
-          <div className="mt-4 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
-            <span>{error}</span>
+          <div className="mt-4 space-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs text-rose-900">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+              <span className="leading-relaxed">{error}</span>
+            </div>
+            {popupIssue && currentUrl && (
+              <div className="border-t border-rose-200 pt-2 pl-6 flex flex-wrap items-center gap-2">
+                <a
+                  href={currentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800"
+                >
+                  Open App in New Tab
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleGoogle()}
+                  disabled={busy}
+                  className="rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100"
+                >
+                  Retry Google Sign-In
+                </button>
+              </div>
+            )}
+            {unauthorizedDomain && (
+              <div className="border-t border-rose-200 pt-2 pl-6 space-y-1.5 text-rose-800">
+                <p className="font-medium">To authorize this domain:</p>
+                <ol className="list-decimal list-inside space-y-0.5">
+                  <li>Open Firebase Console → project <code className="font-mono font-semibold">algebraic-rain-r3x0l</code></li>
+                  <li>Go to Build → Authentication → Settings → Authorized domains</li>
+                  <li>Click Add domain, paste <code className="font-mono font-semibold break-all">{currentHostname}</code>, and Save</li>
+                </ol>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <a
+                    href="https://console.firebase.google.com/project/algebraic-rain-r3x0l/authentication/settings"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800"
+                  >
+                    Open Firebase Console
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(currentHostname).then(
+                        () => showToast('Domain copied to clipboard.', 'success'),
+                        () => showToast(currentHostname, 'info')
+                      );
+                    }}
+                    className="rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100"
+                  >
+                    Copy Domain
+                  </button>
+                </div>
+              </div>
+            )}
+            {emailDisabledError && (
+              <div className="border-t border-rose-200 pt-2 pl-6 space-y-1.5 text-rose-800">
+                <p className="font-medium">To enable Email/Password:</p>
+                <ol className="list-decimal list-inside space-y-0.5">
+                  <li>Open Firebase Console and select project <code className="font-mono font-semibold">algebraic-rain-r3x0l</code></li>
+                  <li>Go to Build → Authentication → Sign-in method</li>
+                  <li>Select Email/Password, toggle Enable, and click Save</li>
+                </ol>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleGoogle()}
+                    disabled={busy}
+                    className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800"
+                  >
+                    {t.auth.googleButton}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText('algebraic-rain-r3x0l').then(
+                        () => showToast('Project ID copied.', 'success'),
+                        () => showToast('Project ID: algebraic-rain-r3x0l', 'info')
+                      );
+                    }}
+                    className="rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100"
+                  >
+                    Copy Project ID
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

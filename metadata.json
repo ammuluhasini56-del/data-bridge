@@ -2,5 +2,7 @@
   "name": "DataBridge",
   "description": "Share Data. Earn Points. Stay Connected. Community-powered mobile data-sharing platform across India with verified donor-seeker matching, transparent operator support, reward points, and recharge redemption requests.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

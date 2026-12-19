@@ -1,9 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
@@ -27,6 +30,7 @@ import {
   db,
   googleProvider,
   handleFirestoreError,
+  isOfflineError,
   OperationType,
 } from '../lib/firebase';
 import {
@@ -132,11 +136,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const ensureUserProfile = useCallback(async (user: User, extra?: Partial<RegisterPayload>) => {
     const userRef = doc(db, 'users', user.uid);
-    let snap;
-    try {
-      snap = await getDoc(userRef);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+    let snap = null;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        snap = await getDoc(userRef);
+        break;
+      } catch (error) {
+        if (isOfflineError(error) && attempt === 0) {
+          await new Promise((res) => setTimeout(res, 700));
+          continue;
+        }
+        if (isOfflineError(error)) {
+          console.warn('Firestore temporarily offline during profile load; will sync once connected.');
+          return;
+        }
+        handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+      }
     }
 
     if (snap && snap.exists()) {
@@ -146,7 +162,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const newProfile = {
       uid: user.uid,
-      fullName: (extra?.fullName || user.displayName || user.email?.split('@')[0] || 'DataBridge User').slice(0, 100),
+      fullName: (() => {
+        const raw = (extra?.fullName || user.displayName || user.email?.split('@')[0] || 'DataBridge User').trim();
+        return (raw.length >= 2 ? raw : `${raw} User`).slice(0, 100);
+      })(),
       email: (user.email || '').slice(0, 160),
       mobileNumber: (extra?.mobileNumber || '').slice(0, 15),
       state: (extra?.state || '').slice(0, 80),
@@ -180,6 +199,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setProfile(created.data() as UserProfile);
       }
     } catch (error) {
+      if (isOfflineError(error)) {
+        console.warn('Firestore temporarily offline during profile creation; retry when online.');
+        return;
+      }
       handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}`);
     }
   }, []);
@@ -274,7 +297,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [authReady, uid]);
 
   const signInWithGoogle = async () => {
-    await signInWithPopup(auth, googleProvider);
+    if (auth.currentUser) {
+      setFirebaseUser(auth.currentUser);
+      return;
+    }
+
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch {
+      // Persistence may be restricted in sandboxed iframes; continue with default
+    }
+
+    try {
+      const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+      if (cred?.user) {
+        setFirebaseUser(cred.user);
+      }
+    } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        console.warn('Google Sign-In popup closed before completing.');
+      } else {
+        console.error('Google Sign-In error:', error);
+      }
+      throw error;
+    }
   };
 
   const signInWithEmail = async (email: string, password: string) => {

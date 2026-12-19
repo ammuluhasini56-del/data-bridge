@@ -81,7 +81,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               >
                 <UserCircle2 className="h-4 w-4 shrink-0" />
                 <span className="max-w-[120px] truncate">
-                  {profile?.fullName?.split(' ')[0] || t.nav.profile}
+                  {profile?.fullName?.split(' ')[0] ||
+                    firebaseUser.displayName?.split(' ')[0] ||
+                    t.nav.profile}
                 </span>
               </Link>
             ) : (
