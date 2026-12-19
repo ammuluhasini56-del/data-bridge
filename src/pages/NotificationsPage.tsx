@@ -10,7 +10,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { Bell, Check, Trash2 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, handleFirestoreError, isOfflineError, OperationType } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
@@ -47,6 +47,10 @@ export function NotificationsPage() {
       },
       (error) => {
         setLoading(false);
+        if (isOfflineError(error)) {
+          console.warn('Notifications page waiting for Firestore connection.');
+          return;
+        }
         handleFirestoreError(error, OperationType.LIST, 'notifications');
       }
     );

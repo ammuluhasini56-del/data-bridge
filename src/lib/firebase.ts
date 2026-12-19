@@ -10,13 +10,18 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-// Force long-polling and in-memory cache so Firestore connects reliably inside
-// preview iframes, corporate proxies, and Firestore Enterprise Edition.
+// Auto-detect long-polling so healthy HTTP/2 connections stream immediately while
+// proxies/iframes that buffer responses automatically fall back to long-polling.
+// In-memory cache avoids IndexedDB stalls inside embedded preview iframes.
 export const db = initializeFirestore(
   app,
   {
-    experimentalForceLongPolling: true,
+    experimentalAutoDetectLongPolling: true,
+    experimentalLongPollingOptions: {
+      timeoutSeconds: 15,
+    },
     localCache: memoryLocalCache(),
+    ignoreUndefinedProperties: true,
   },
   firebaseConfig.firestoreDatabaseId
 );
@@ -58,7 +63,10 @@ export function isOfflineError(error: unknown): boolean {
   const code = (error as { code?: string })?.code || '';
   return (
     code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
     msg.includes('client is offline') ||
+    msg.includes('could not reach cloud firestore') ||
+    msg.includes("didn't respond") ||
     msg.includes('offline') ||
     msg.includes('unavailable')
   );
@@ -90,17 +98,27 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<boolean> {
-  try {
-    await getDocFromServer(doc(db, 'appConfig', 'main'));
-    return true;
-  } catch (error) {
-    if (isOfflineError(error)) {
-      console.warn('Firestore connection check: waiting for network availability.');
-      return false;
-    }
-    return true;
+let inFlightConnectionTest: Promise<boolean> | null = null;
+
+export function testConnection(force = false): Promise<boolean> {
+  if (!force && inFlightConnectionTest) {
+    return inFlightConnectionTest;
   }
+  inFlightConnectionTest = (async () => {
+    try {
+      await getDocFromServer(doc(db, 'appConfig', 'main'));
+      return true;
+    } catch (error) {
+      if (isOfflineError(error)) {
+        console.warn('Firestore connection check: waiting for network availability.');
+        return false;
+      }
+      return true;
+    } finally {
+      inFlightConnectionTest = null;
+    }
+  })();
+  return inFlightConnectionTest;
 }
 
 void testConnection();

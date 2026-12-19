@@ -32,6 +32,7 @@ import {
   handleFirestoreError,
   isOfflineError,
   OperationType,
+  testConnection,
 } from '../lib/firebase';
 import {
   ADMIN_EMAIL,
@@ -99,6 +100,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loadPublicConfig = useCallback(async () => {
     try {
+      const online = await testConnection();
+      if (!online) {
+        setOperators(DEFAULT_OPERATORS);
+        setOperatorPlans(DEFAULT_OPERATOR_PLANS);
+        setAppConfig(DEFAULT_APP_CONFIG);
+        return;
+      }
+
       const [opSnap, planSnap, cfgSnap] = await Promise.all([
         getDocs(query(collection(db, 'operators'), limit(20))),
         getDocs(query(collection(db, 'operatorPlans'), limit(50))),
@@ -244,6 +253,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, [ensureUserProfile]);
 
+  useEffect(() => {
+    const handleOnline = () => {
+      void testConnection(true).then((ok) => {
+        if (!ok) return;
+        void loadPublicConfig();
+        if (auth.currentUser) {
+          void ensureUserProfile(auth.currentUser);
+        }
+      });
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [ensureUserProfile, loadPublicConfig]);
+
   // Real-time listeners for signed-in user's profile, wallet, and unread notifications
   const uid = firebaseUser?.uid;
   useEffect(() => {
@@ -255,7 +278,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (snap.exists()) setProfile(snap.data() as UserProfile);
       },
       (error) => {
-        console.error('Profile snapshot error:', error);
+        if (isOfflineError(error)) {
+          console.warn('Profile listener waiting for Firestore connection.');
+        } else {
+          console.error('Profile snapshot error:', error);
+        }
       }
     );
 
@@ -269,7 +296,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       },
       (error) => {
-        console.error('Wallet snapshot error:', error);
+        if (isOfflineError(error)) {
+          console.warn('Wallet listener waiting for Firestore connection.');
+        } else {
+          console.error('Wallet snapshot error:', error);
+        }
       }
     );
 
@@ -285,7 +316,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUnreadNotifications(snap.size);
       },
       (error) => {
-        console.error('Notifications snapshot error:', error);
+        if (isOfflineError(error)) {
+          console.warn('Notifications listener waiting for Firestore connection.');
+        } else {
+          console.error('Notifications snapshot error:', error);
+        }
       }
     );
 
