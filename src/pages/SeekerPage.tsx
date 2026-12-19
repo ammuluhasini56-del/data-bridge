@@ -508,17 +508,22 @@ export function SeekerPage() {
                 </div>
               </div>
 
-              <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={consent}
-                  onChange={(e) => setConsent(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700"
-                />
-                <span>
-                  I confirm this request is genuine and consent to privacy-safe matching without exposing my phone number or full address.
-                </span>
-              </label>
+              <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/80 p-3">
+                <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consent}
+                    onChange={(e) => setConsent(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700"
+                  />
+                  <span>
+                    I confirm this request is genuine, agree to use any received data only for legitimate purposes (education, work, healthcare, or essential communication), and understand that misuse or false requests can result in my account being restricted.
+                  </span>
+                </label>
+                <p className="pl-6 text-[11px] text-slate-500 leading-relaxed">
+                  Note: DataBridge cannot monitor or block specific websites or apps on a mobile carrier network after a transfer. Misuse is enforced through verification, community reports, and administrator account restrictions.
+                </p>
+              </div>
 
               {formError && (
                 <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">

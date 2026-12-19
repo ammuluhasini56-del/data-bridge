@@ -418,6 +418,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             isOwner(userId) &&
+            existing().verificationStatus != 'Account Restricted' &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'mobileNumber', 'state', 'district', 'cityOrVillage',
               'language', 'operator', 'accountMode', 'photoURL',

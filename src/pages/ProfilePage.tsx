@@ -431,10 +431,17 @@ export function ProfilePage() {
               </div>
             )}
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {profile?.verificationStatus === 'Account Restricted' ? (
+                <p className="text-xs text-rose-800">
+                  Profile editing is disabled while your account is restricted. Contact support via Feedback to appeal.
+                </p>
+              ) : (
+                <span />
+              )}
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || profile?.verificationStatus === 'Account Restricted'}
                 className="rounded-lg bg-blue-700 px-6 py-2.5 text-sm font-medium text-white hover:bg-blue-800 transition-colors disabled:opacity-60"
               >
                 {saving ? t.common.loading : t.profile.saveBtn}

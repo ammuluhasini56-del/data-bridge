@@ -1,17 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { Search, Eye, X } from 'lucide-react';
-import { db } from '../lib/firebase';
+import { collection, doc, getDocs, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { Search, Eye, X, Flag } from 'lucide-react';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useToast } from '../context/ToastContext';
 import { StatusText } from '../components/StatusText';
 import { AuthModal } from '../components/AuthModal';
-import { formatDataAmount, formatTimestamp } from '../lib/constants';
+import { formatDataAmount, formatTimestamp, generateDocId } from '../lib/constants';
 import type { TransactionRecord } from '../types';
 
+const MISUSE_REASONS = [
+  'Unwanted or prohibited activity',
+  'Fake or misleading request',
+  'Harassment or spam',
+  'Suspicious account / fraud',
+  'Other policy violation',
+] as const;
+
 export function TransactionsPage() {
-  const { firebaseUser } = useAuth();
+  const { firebaseUser, profile } = useAuth();
   const { t } = useLanguage();
+  const { showToast } = useToast();
 
   const [tab, setTab] = useState<'donated' | 'received'>('donated');
   const [donated, setDonated] = useState<TransactionRecord[]>([]);
@@ -22,6 +32,45 @@ export function TransactionsPage() {
   const [dateFilter, setDateFilter] = useState('');
   const [selectedTx, setSelectedTx] = useState<TransactionRecord | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<string>(MISUSE_REASONS[0]);
+  const [reportDetails, setReportDetails] = useState('');
+  const [reporting, setReporting] = useState(false);
+
+  const handleSubmitMisuseReport = async (tx: TransactionRecord) => {
+    if (!firebaseUser || !profile) return;
+    const isDonor = tx.donorId === firebaseUser.uid;
+    const reportedUid = isDonor ? tx.seekerId : tx.donorId;
+    const reportedName = isDonor ? tx.seekerName || 'Seeker' : tx.donorName || 'Donor';
+    if (reportDetails.trim().length < 5) {
+      showToast('Please provide at least a short explanation of the issue.', 'error');
+      return;
+    }
+
+    setReporting(true);
+    const id = generateDocId('FDB');
+    try {
+      await setDoc(doc(db, 'feedback', id), {
+        id,
+        uid: firebaseUser.uid,
+        userName: profile.fullName.slice(0, 100),
+        category: 'complaint',
+        subject: `Misuse Report: ${tx.id} · ${reportReason}`.slice(0, 120),
+        message: `[REPORTED_UID:${reportedUid}] [TX:${tx.id}] [USER:${reportedName}] Reason: ${reportReason}. Details: ${reportDetails.trim()}`.slice(0, 1000),
+        status: 'Open',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setReportOpen(false);
+      setReportDetails('');
+      setReportReason(MISUSE_REASONS[0]);
+      showToast('Misuse report submitted to DataBridge administrators for review.', 'success');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `feedback/${id}`);
+    } finally {
+      setReporting(false);
+    }
+  };
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -256,7 +305,11 @@ export function TransactionsPage() {
           <div className="relative w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-lg">
             <button
               type="button"
-              onClick={() => setSelectedTx(null)}
+              onClick={() => {
+                setSelectedTx(null);
+                setReportOpen(false);
+                setReportDetails('');
+              }}
               className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               aria-label="Close"
             >
@@ -312,6 +365,69 @@ export function TransactionsPage() {
                     </li>
                   ))}
                 </ul>
+              )}
+            </div>
+
+            <div className="mt-5 border-t border-slate-100 pt-4">
+              {!reportOpen ? (
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-[11px] text-slate-500">
+                    Suspect unwanted or prohibited activity? Flag this user for admin review.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setReportOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100 shrink-0"
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                    Report Misuse
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5 rounded-lg border border-rose-200 bg-rose-50/70 p-3.5">
+                  <div className="text-xs font-semibold text-rose-950">
+                    Report {selectedTx.donorId === firebaseUser?.uid ? selectedTx.seekerName || 'Seeker' : selectedTx.donorName || 'Donor'}
+                  </div>
+                  <select
+                    value={reportReason}
+                    onChange={(e) => setReportReason(e.target.value)}
+                    className="w-full rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  >
+                    {MISUSE_REASONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                  <textarea
+                    rows={2}
+                    maxLength={600}
+                    value={reportDetails}
+                    onChange={(e) => setReportDetails(e.target.value)}
+                    placeholder="Briefly describe the unwanted activity or policy violation..."
+                    className="w-full rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportOpen(false);
+                        setReportDetails('');
+                      }}
+                      className="rounded-md px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reporting}
+                      onClick={() => void handleSubmitMisuseReport(selectedTx)}
+                      className="rounded-md bg-rose-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-60"
+                    >
+                      {reporting ? 'Submitting...' : 'Submit Report'}
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           </div>

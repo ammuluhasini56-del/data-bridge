@@ -11,7 +11,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Shield, Database, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
+import { Shield, Database, CheckCircle2, XCircle, RefreshCw, Ban, Flag, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -60,6 +60,15 @@ export function AdminPage() {
   const [minRedeem, setMinRedeem] = useState(String(appConfig.minRedemptionPoints));
   const [highRedeem, setHighRedeem] = useState(String(appConfig.higherRedemptionPoints));
   const [conversionNote, setConversionNote] = useState(appConfig.conversionNote || '');
+  const [userFilter, setUserFilter] = useState<'all' | 'restricted'>('all');
+  const [restrictTarget, setRestrictTarget] = useState<{ uid: string; label: string; email?: string } | null>(null);
+  const [restrictReason, setRestrictReason] = useState('Reported misuse of donated data / policy violation');
+  const [restricting, setRestricting] = useState(false);
+
+  const extractReportedUid = (message: string): string | null => {
+    const match = message.match(/\[REPORTED_UID:([a-zA-Z0-9_-]+)\]/);
+    return match ? match[1] : null;
+  };
 
   const writeLog = async (action: string, targetCollection: string, targetId: string, summary: string) => {
     if (!firebaseUser) return;
@@ -154,25 +163,57 @@ export function AdminPage() {
     }
   };
 
-  const handleSetUserVerification = async (u: UserProfile, status: VerificationStatus) => {
+  const handleSetUserVerification = async (u: UserProfile, status: VerificationStatus, adminNote?: string) => {
     try {
+      const noteValue = adminNote !== undefined ? adminNote.trim().slice(0, 400) : status === 'Verified' ? '' : (u.adminNote || '');
       await updateDoc(doc(db, 'users', u.uid), {
         verificationStatus: status,
         mobileVerified: status === 'Verified',
+        adminNote: noteValue,
         updatedAt: serverTimestamp(),
       });
       await createNotification({
         uid: u.uid,
-        title: `Verification Status: ${status}`,
-        body: `Your DataBridge account verification status was updated to ${status}.`,
+        title: status === 'Account Restricted' ? 'Account Restricted' : `Verification Status: ${status}`,
+        body:
+          status === 'Account Restricted'
+            ? `Your DataBridge account has been restricted.${noteValue ? ` Reason: ${noteValue}` : ''} Contact support if you believe this is an error.`
+            : `Your DataBridge account verification status was updated to ${status}.`,
         type: 'verification',
         referenceId: u.uid,
       });
-      await writeLog('update_verification', 'users', u.uid, `Set ${u.email} verification status to ${status}.`);
+      await writeLog(
+        status === 'Account Restricted' ? 'restrict_user' : 'update_verification',
+        'users',
+        u.uid,
+        `Set ${u.email} to ${status}.${noteValue ? ` Reason: ${noteValue}` : ''}`
+      );
       showToast(`Updated ${u.fullName} to ${status}.`, 'success');
       await loadAll();
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `users/${u.uid}`);
+    }
+  };
+
+  const handleConfirmRestrict = async () => {
+    if (!restrictTarget) return;
+    const targetUser = users.find((u) => u.uid === restrictTarget.uid);
+    if (!targetUser) {
+      showToast('Could not locate that user record. Try refreshing.', 'error');
+      setRestrictTarget(null);
+      return;
+    }
+    setRestricting(true);
+    try {
+      await handleSetUserVerification(
+        targetUser,
+        'Account Restricted',
+        restrictReason.trim() || 'Blocked due to unwanted activity or policy violation.'
+      );
+      setRestrictTarget(null);
+      setRestrictReason('Reported misuse of donated data / policy violation');
+    } finally {
+      setRestricting(false);
     }
   };
 
@@ -439,7 +480,7 @@ export function AdminPage() {
             ['transfers', 'Transfers'],
             ['recharges', 'Recharges'],
             ['operators', 'Operators & Rules'],
-            ['feedback', 'Feedback'],
+            ['feedback', 'Feedback & Reports'],
             ['logs', 'Audit Logs'],
           ] as [AdminTab, string][]
         ).map(([id, label]) => (
@@ -459,58 +500,117 @@ export function AdminPage() {
       {/* Tab Content */}
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
         {tab === 'users' && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[760px]">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-                <tr>
-                  <th className="py-3 px-4 text-left font-medium">User</th>
-                  <th className="py-3 px-4 text-left font-medium">Mobile / Operator</th>
-                  <th className="py-3 px-4 text-left font-medium">Location</th>
-                  <th className="py-3 px-4 text-left font-medium">Status</th>
-                  <th className="py-3 px-4 text-right font-medium">Review</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {users.map((u) => (
-                  <tr key={u.uid}>
-                    <td className="py-3 px-4">
-                      <div className="text-xs font-semibold text-slate-900">{u.fullName}</div>
-                      <div className="text-[11px] text-slate-500">{u.email}</div>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-700 font-mono">
-                      {u.mobileNumber || '—'} · {u.operator}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-600">
-                      {[u.district, u.state].filter(Boolean).join(', ') || '—'}
-                    </td>
-                    <td className="py-3 px-4"><StatusText status={u.verificationStatus} /></td>
-                    <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => void handleSetUserVerification(u, 'Verified')}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Verify
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleSetUserVerification(u, 'Verification Rejected')}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 hover:underline"
-                      >
-                        <XCircle className="h-3.5 w-3.5" /> Reject
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleSetUserVerification(u, 'Account Restricted')}
-                        className="text-xs font-medium text-amber-800 hover:underline"
-                      >
-                        Restrict
-                      </button>
-                    </td>
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-4 py-3">
+              <div className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setUserFilter('all')}
+                  className={`rounded-md px-3 py-1 font-medium transition-colors ${
+                    userFilter === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  All Users ({users.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUserFilter('restricted')}
+                  className={`rounded-md px-3 py-1 font-medium transition-colors ${
+                    userFilter === 'restricted' ? 'bg-white text-rose-800 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Blocked / Restricted ({users.filter((u) => u.verificationStatus === 'Account Restricted').length})
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Blocked users cannot donate, request, match, redeem points, or edit their profile.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[760px]">
+                <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+                  <tr>
+                    <th className="py-3 px-4 text-left font-medium">User</th>
+                    <th className="py-3 px-4 text-left font-medium">Mobile / Operator</th>
+                    <th className="py-3 px-4 text-left font-medium">Location</th>
+                    <th className="py-3 px-4 text-left font-medium">Status</th>
+                    <th className="py-3 px-4 text-right font-medium">Review</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {users
+                    .filter((u) => (userFilter === 'restricted' ? u.verificationStatus === 'Account Restricted' : true))
+                    .map((u) => (
+                      <tr key={u.uid} className={u.verificationStatus === 'Account Restricted' ? 'bg-rose-50/40' : ''}>
+                        <td className="py-3 px-4">
+                          <div className="text-xs font-semibold text-slate-900">{u.fullName}</div>
+                          <div className="text-[11px] text-slate-500">{u.email}</div>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-700 font-mono">
+                          {u.mobileNumber || '—'} · {u.operator}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600">
+                          {[u.district, u.state].filter(Boolean).join(', ') || '—'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <StatusText status={u.verificationStatus} />
+                          {u.adminNote && (
+                            <div className="mt-0.5 text-[11px] text-rose-800 max-w-[200px] truncate" title={u.adminNote}>
+                              {u.adminNote}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                          {u.verificationStatus === 'Account Restricted' ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleSetUserVerification(u, 'Verified', '')}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Unblock & Verify
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleSetUserVerification(u, 'Verified', '')}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Verify
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleSetUserVerification(u, 'Verification Rejected')}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 hover:underline"
+                              >
+                                <XCircle className="h-3.5 w-3.5" /> Reject
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRestrictReason('Reported misuse of donated data / policy violation');
+                                  setRestrictTarget({ uid: u.uid, label: u.fullName, email: u.email });
+                                }}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-amber-900 hover:underline"
+                              >
+                                <Ban className="h-3.5 w-3.5" /> Block
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  {userFilter === 'restricted' &&
+                    users.filter((u) => u.verificationStatus === 'Account Restricted').length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="p-8 text-center text-xs text-slate-500">
+                          No users are currently blocked or restricted.
+                        </td>
+                      </tr>
+                    )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -693,30 +793,73 @@ export function AdminPage() {
         {tab === 'feedback' && (
           <div className="divide-y divide-slate-100">
             {feedbacks.length === 0 ? (
-              <div className="p-8 text-sm text-slate-500">No user feedback yet.</div>
+              <div className="p-8 text-sm text-slate-500">No user feedback or misuse reports yet.</div>
             ) : (
-              feedbacks.map((fb) => (
-                <div key={fb.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900">
-                      {fb.subject} <span className="text-xs font-normal text-slate-500">· {fb.userName} ({fb.category})</span>
+              feedbacks.map((fb) => {
+                const isMisuseReport = fb.category === 'complaint' || fb.subject.startsWith('Misuse Report:');
+                const reportedUid = extractReportedUid(fb.message);
+                const reportedUser = reportedUid ? users.find((u) => u.uid === reportedUid) : undefined;
+                return (
+                  <div
+                    key={fb.id}
+                    className={`p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                      isMisuseReport ? 'bg-rose-50/40' : ''
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+                        {isMisuseReport && <Flag className="h-3.5 w-3.5 text-rose-700 shrink-0" />}
+                        <span>{fb.subject}</span>
+                        <span className="text-xs font-normal text-slate-500">
+                          · {fb.userName} ({fb.category})
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 leading-relaxed">{fb.message}</p>
+                      <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                        <StatusText status={fb.status} />
+                        {reportedUser && (
+                          <span className="text-[11px] text-slate-600">
+                            Reported user: <strong>{reportedUser.fullName}</strong> ({reportedUser.verificationStatus})
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1">{fb.message}</p>
-                    <div className="mt-1"><StatusText status={fb.status} /></div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {reportedUid && reportedUser && reportedUser.verificationStatus !== 'Account Restricted' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRestrictReason(fb.subject.slice(0, 200));
+                            setRestrictTarget({
+                              uid: reportedUser.uid,
+                              label: reportedUser.fullName,
+                              email: reportedUser.email,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-800"
+                        >
+                          <Ban className="h-3.5 w-3.5" />
+                          Block User
+                        </button>
+                      )}
+                      {fb.status !== 'Resolved' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleResolveFeedback(
+                              fb,
+                              'Thank you for reporting this. Our team has reviewed the account and taken appropriate action.'
+                            )
+                          }
+                          className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-800"
+                        >
+                          Mark Resolved
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {fb.status !== 'Resolved' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleResolveFeedback(fb, 'Thank you for your feedback. Our team has reviewed this item.')
-                      }
-                      className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 shrink-0"
-                    >
-                      Mark Resolved
-                    </button>
-                  )}
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
@@ -741,6 +884,67 @@ export function AdminPage() {
           </div>
         )}
       </div>
+
+      {/* Block / Restrict User Modal */}
+      {restrictTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="relative w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-lg space-y-4">
+            <button
+              type="button"
+              onClick={() => setRestrictTarget(null)}
+              className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="flex items-start gap-2.5">
+              <Ban className="h-5 w-5 text-rose-700 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Block / Restrict User</h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  {restrictTarget.label}
+                  {restrictTarget.email ? ` (${restrictTarget.email})` : ''}
+                </p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Blocking sets this account to <strong>Account Restricted</strong>. They will immediately lose the ability to donate, request, match, redeem points, or edit their profile until an administrator unblocks them.
+            </p>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Reason for restriction</label>
+              <textarea
+                rows={3}
+                maxLength={400}
+                value={restrictReason}
+                onChange={(e) => setRestrictReason(e.target.value)}
+                placeholder="e.g., Reported misuse of donated data, fake request details, or spam."
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRestrictTarget(null)}
+                className="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={restricting}
+                onClick={() => void handleConfirmRestrict()}
+                className="rounded-lg bg-rose-700 px-4 py-2 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-60"
+              >
+                {restricting ? 'Blocking...' : 'Confirm Block'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
